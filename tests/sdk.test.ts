@@ -48,6 +48,27 @@ describe('DoketfireApi', () => {
     expect(calls[0].headers.get('X-Custom')).toBe('yes')
   })
 
+  test('exposes readiness and collection discovery endpoints', async () => {
+    const { fetchFn, calls } = createMockFetch((call) => {
+      if (call.url.endsWith('/api/ready')) {
+        return new Response(JSON.stringify({ status: 'ready' }), { status: 200 })
+      }
+      return new Response(
+        JSON.stringify({
+          collections: [{ name: 'posts', type: 'base', realtime: true, actions: ['create', 'list'] }],
+        }),
+        { status: 200 },
+      )
+    })
+    const api = new DoketfireApi({ baseURL: 'http://localhost:8090', fetch: fetchFn })
+
+    await expect(api.ready()).resolves.toEqual({ status: 'ready' })
+    await expect(api.collections()).resolves.toEqual({
+      collections: [{ name: 'posts', type: 'base', realtime: true, actions: ['create', 'list'] }],
+    })
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual(['/api/ready', '/api/collections'])
+  })
+
   test('parses Doketfire structured error envelope into DoketfireError', async () => {
     const { fetchFn } = createMockFetch(
       () =>

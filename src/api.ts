@@ -9,6 +9,21 @@ export interface ApiConfig {
   fetch?: typeof globalThis.fetch
 }
 
+export interface DoketfireReadyResponse {
+  status: string
+}
+
+export interface CollectionSummary {
+  name: string
+  type: string
+  realtime: boolean
+  actions?: string[]
+}
+
+export interface CollectionsResponse {
+  collections: CollectionSummary[]
+}
+
 /**
  * Error thrown by `DoketfireApi` when a request fails with a non-2xx status.
  */
@@ -109,6 +124,14 @@ export class DoketfireApi {
 
   async health(init?: RequestInit): Promise<{ status: string; version?: string }> {
     return this.get('/api/health', init)
+  }
+
+  async ready(init?: RequestInit): Promise<DoketfireReadyResponse> {
+    return this.get('/api/ready', init)
+  }
+
+  async collections(init?: RequestInit): Promise<CollectionsResponse> {
+    return this.get('/api/collections', init)
   }
 
   async get<T = any>(path: string, init?: RequestInit): Promise<T> {
