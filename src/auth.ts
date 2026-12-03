@@ -67,15 +67,15 @@ export class AuthManager {
   }
 
   async logout(): Promise<void> {
-    if (this.api.getToken()) {
-      try {
-        await this.api.post('/api/auth/logout', {})
-      } catch {
-        // logout endpoint is optional in core; clear local session regardless
+    const refreshToken = this.refreshToken
+    try {
+      if (refreshToken) {
+        await this.api.post('/api/auth/logout', { refresh_token: refreshToken })
       }
+    } finally {
+      this.dispose()
+      this.api.clearToken()
     }
-    this.dispose()
-    this.api.clearToken()
   }
 
   async createApiKey(input: CreateAPIKeyInput): Promise<CreatedAPIKey> {

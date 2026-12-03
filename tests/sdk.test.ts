@@ -237,6 +237,8 @@ describe('AuthManager', () => {
     await auth.logout()
     expect(auth.getToken()).toBeNull()
     expect(auth.getRefreshToken()).toBeNull()
+    const logoutCall = calls.find((call) => call.url.endsWith('/api/auth/logout'))
+    expect(JSON.parse(String(logoutCall?.body))).toEqual({ refresh_token: 'ref-2' })
   })
 })
 
