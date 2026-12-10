@@ -69,6 +69,23 @@ describe('DoketfireApi', () => {
     expect(calls.map((call) => new URL(call.url).pathname)).toEqual(['/api/ready', '/api/collections'])
   })
 
+  test('health reports the panel title and openAPI fetches the document', async () => {
+    const { fetchFn, calls } = createMockFetch((call) => {
+      if (new URL(call.url).pathname === '/api/health') {
+        return new Response(JSON.stringify({ status: 'ok', title: 'Doketfire' }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ openapi: '3.1.0', paths: {} }), { status: 200 })
+    })
+    const api = new DoketfireApi({ baseURL: 'http://localhost:8090', fetch: fetchFn })
+
+    await expect(api.health()).resolves.toEqual({ status: 'ok', title: 'Doketfire' })
+    await expect(api.openAPI()).resolves.toEqual({ openapi: '3.1.0', paths: {} })
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
+      '/api/health',
+      '/api/openapi.json',
+    ])
+  })
+
   test('parses Doketfire structured error envelope into DoketfireError', async () => {
     const { fetchFn } = createMockFetch(
       () =>

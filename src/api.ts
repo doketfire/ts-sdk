@@ -122,8 +122,13 @@ export class DoketfireApi {
     return headers
   }
 
-  async health(init?: RequestInit): Promise<{ status: string; version?: string }> {
+  async health(init?: RequestInit): Promise<{ status: string; title?: string }> {
     return this.get('/api/health', init)
+  }
+
+  /** Fetches the generated OpenAPI 3.1 document for this server's schema. */
+  async openAPI(init?: RequestInit): Promise<Record<string, any>> {
+    return this.get('/api/openapi.json', init)
   }
 
   async ready(init?: RequestInit): Promise<DoketfireReadyResponse> {
