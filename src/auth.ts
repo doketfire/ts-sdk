@@ -120,6 +120,26 @@ export class AuthManager {
     }
   }
 
+  /**
+   * Requests an email change. The backend emails a confirmation token to the
+   * new address; the Bearer token attached by `DoketfireApi` identifies the caller.
+   */
+  async requestEmailChange(newEmail: string): Promise<void> {
+    await this.api.post('/api/auth/email-change/request', { email: newEmail })
+  }
+
+  /**
+   * Confirms an email change with the token from the confirmation email. On
+   * success the backend revokes all refresh sessions (including the caller's),
+   * so local auth state is cleared like `logout()`. On error local state is
+   * left untouched and the `DoketfireError` propagates.
+   */
+  async confirmEmailChange(token: string): Promise<void> {
+    await this.api.post('/api/auth/email-change/confirm', { token })
+    this.dispose()
+    this.api.clearToken()
+  }
+
   async createApiKey(input: CreateAPIKeyInput): Promise<CreatedAPIKey> {
     return this.api.post<CreatedAPIKey>('/api/auth/keys', input)
   }

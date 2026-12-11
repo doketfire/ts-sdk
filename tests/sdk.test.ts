@@ -257,6 +257,204 @@ describe('AuthManager', () => {
     const logoutCall = calls.find((call) => call.url.endsWith('/api/auth/logout'))
     expect(JSON.parse(String(logoutCall?.body))).toEqual({ refresh_token: 'ref-2' })
   })
+
+  test('requestEmailChange posts to the email-change request endpoint with the access token attached', async () => {
+    const { fetchFn, calls } = createMockFetch(
+      () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    )
+    const api = new DoketfireApi({ baseURL: 'http://localhost:8090', fetch: fetchFn })
+    api.setToken('acc-1')
+    const auth = new AuthManager(api)
+
+    const result = await auth.requestEmailChange('new@example.com')
+
+    expect(result).toBeUndefined()
+    expect(calls).toHaveLength(1)
+    expect(new URL(calls[0].url).pathname).toBe('/api/auth/email-change/request')
+    expect(calls[0].method).toBe('POST')
+    expect(JSON.parse(String(calls[0].body))).toEqual({ email: 'new@example.com' })
+    expect(calls[0].headers.get('Authorization')).toBe('Bearer acc-1')
+    expect(auth.getToken()).toBe('acc-1')
+  })
+
+  test('confirmEmailChange clears tokens on success without setToken or session tracking side effects', async () => {
+    const { fetchFn, calls } = createMockFetch((call) => {
+      if (call.url.endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'u1',
+              email: 'admin@example.com',
+              role: 'admin',
+              verified: true,
+              created_at: 1000,
+              updated_at: 1000,
+              version: 1,
+            },
+            tokens: {
+              access_token: 'acc-1',
+              refresh_token: 'ref-1',
+              token_type: 'Bearer',
+              expires_in: 900,
+            },
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    })
+    const api = new DoketfireApi({ baseURL: 'http://localhost:8090', fetch: fetchFn })
+    const auth = new AuthManager(api)
+
+    let setTokenCalls = 0
+    const originalSetToken = api.setToken.bind(api)
+    api.setToken = (token: string | null) => {
+      setTokenCalls++
+      originalSetToken(token)
+    }
+    const authAny = auth as any
+    let startSessionTrackingCalls = 0
+    const originalStartSessionTracking = authAny.startSessionTracking.bind(auth)
+    authAny.startSessionTracking = (...args: any[]) => {
+      startSessionTrackingCalls++
+      return originalStartSessionTracking(...args)
+    }
+
+    await auth.login('admin@example.com', 'pw')
+    expect(auth.getToken()).toBe('acc-1')
+    expect(auth.getRefreshToken()).toBe('ref-1')
+    // Both spies fire for a normal sign-in; confirm must not trigger either.
+    expect(setTokenCalls).toBe(1)
+    expect(startSessionTrackingCalls).toBe(1)
+    setTokenCalls = 0
+    startSessionTrackingCalls = 0
+
+    const result = await auth.confirmEmailChange('change-token')
+
+    expect(result).toBeUndefined()
+    const confirmCall = calls.find((call) => call.url.endsWith('/api/auth/email-change/confirm'))!
+    expect(new URL(confirmCall.url).pathname).toBe('/api/auth/email-change/confirm')
+    expect(confirmCall.method).toBe('POST')
+    expect(JSON.parse(String(confirmCall.body))).toEqual({ token: 'change-token' })
+    expect(confirmCall.headers.get('Authorization')).toBe('Bearer acc-1')
+
+    expect(auth.getToken()).toBeNull()
+    expect(auth.getRefreshToken()).toBeNull()
+    expect(setTokenCalls).toBe(0)
+    expect(startSessionTrackingCalls).toBe(0)
+  })
+
+  test('confirmEmailChange retains tokens and rejects on 401', async () => {
+    const { fetchFn, calls } = createMockFetch((call) => {
+      if (call.url.endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'u1',
+              email: 'admin@example.com',
+              role: 'admin',
+              verified: true,
+              created_at: 1000,
+              updated_at: 1000,
+              version: 1,
+            },
+            tokens: {
+              access_token: 'acc-1',
+              refresh_token: 'ref-1',
+              token_type: 'Bearer',
+              expires_in: 900,
+            },
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 'unauthorized',
+            message: 'invalid or expired email-change token',
+            request_id: 'req-401',
+          },
+        }),
+        { status: 401, statusText: 'Unauthorized' },
+      )
+    })
+    const api = new DoketfireApi({ baseURL: 'http://localhost:8090', fetch: fetchFn })
+    const auth = new AuthManager(api)
+
+    await auth.login('admin@example.com', 'pw')
+    expect(auth.getToken()).toBe('acc-1')
+    expect(auth.getRefreshToken()).toBe('ref-1')
+
+    let caught: unknown
+    try {
+      await auth.confirmEmailChange('bad-token')
+    } catch (err) {
+      caught = err
+    }
+
+    expect(caught).toBeInstanceOf(DoketfireError)
+    expect((caught as DoketfireError).status).toBe(401)
+    expect(auth.getToken()).toBe('acc-1')
+    expect(auth.getRefreshToken()).toBe('ref-1')
+    expect(calls.some((call) => call.url.endsWith('/api/auth/email-change/confirm'))).toBe(true)
+  })
+
+  test('confirmEmailChange propagates 409 DoketfireError details intact and retains tokens', async () => {
+    const { fetchFn } = createMockFetch((call) => {
+      if (call.url.endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'u1',
+              email: 'admin@example.com',
+              role: 'admin',
+              verified: true,
+              created_at: 1000,
+              updated_at: 1000,
+              version: 1,
+            },
+            tokens: {
+              access_token: 'acc-1',
+              refresh_token: 'ref-1',
+              token_type: 'Bearer',
+              expires_in: 900,
+            },
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 'conflict',
+            message: 'email already in use',
+            details: { field: 'email' },
+            request_id: 'req-409',
+          },
+        }),
+        { status: 409, statusText: 'Conflict' },
+      )
+    })
+    const api = new DoketfireApi({ baseURL: 'http://localhost:8090', fetch: fetchFn })
+    const auth = new AuthManager(api)
+
+    await auth.login('admin@example.com', 'pw')
+
+    let caught: unknown
+    try {
+      await auth.confirmEmailChange('change-token')
+    } catch (err) {
+      caught = err
+    }
+
+    expect(caught).toBeInstanceOf(DoketfireError)
+    const err = caught as DoketfireError
+    expect(err.status).toBe(409)
+    expect(err.details).toEqual({ field: 'email' })
+    expect(auth.getToken()).toBe('acc-1')
+    expect(auth.getRefreshToken()).toBe('ref-1')
+  })
 })
 
 describe('QueryBuilder', () => {
