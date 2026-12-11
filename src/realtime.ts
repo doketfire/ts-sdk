@@ -27,6 +27,28 @@ export interface RealTimeClientOptions {
   maxReconnectDelayMs?: number
 }
 
+/**
+ * Typed subscription: a collection or a single document, optionally narrowed
+ * by a Doketfire filter expression (`filter=published = true`). The filter
+ * is evaluated server-side against the record fields the caller may read.
+ */
+export interface RealtimeSubscription {
+  collection: string
+  id?: string
+  filter?: string
+}
+
+function buildTopic(topic: string | RealtimeSubscription): string {
+  if (typeof topic === 'string') {
+    return topic.trim()
+  }
+  let wire = topic.id ? `${topic.collection}/${topic.id}` : topic.collection
+  if (topic.filter && topic.filter.trim() !== '') {
+    wire += `?${new URLSearchParams({ filter: topic.filter }).toString()}`
+  }
+  return wire
+}
+
 type EventHandler = (event: RealTimeEvent<any>) => void
 
 /**
@@ -52,14 +74,15 @@ export class RealTimeClient {
   }
 
   /**
-   * Subscribes to a collection (`"posts"`) or a single document (`"posts/<id>"`).
-   * Returns an unsubscribe function.
+   * Subscribes to a collection (`"posts"`), a single document
+   * (`"posts/<id>"`), a raw topic with query (`"posts?filter=published = true"`),
+   * or a typed {@link RealtimeSubscription}. Returns an unsubscribe function.
    */
   subscribe<T extends RecordData = RecordData>(
-    topic: string,
+    topic: string | RealtimeSubscription,
     handler: (event: RealTimeEvent<T>) => void,
   ): () => void {
-    const cleanTopic = topic.trim()
+    const cleanTopic = buildTopic(topic)
     if (!cleanTopic) {
       throw new Error('Realtime topic cannot be empty')
     }
@@ -178,14 +201,12 @@ export class RealTimeClient {
   }
 
   private dispatch(event: RealTimeEvent) {
-    const colHandlers = this.handlers.get(event.collection)
-    if (colHandlers) {
-      colHandlers.forEach((h) => h(event))
-    }
-    if (event.id) {
-      const docHandlers = this.handlers.get(`${event.collection}/${event.id}`)
-      if (docHandlers) {
-        docHandlers.forEach((h) => h(event))
+    // Topics may carry a ?filter= suffix; routing keys on the base topic
+    // (collection or collection/id) while the server applies the filter.
+    for (const [topic, handlers] of this.handlers) {
+      const base = topic.split('?')[0]
+      if (base === event.collection || (event.id !== '' && base === `${event.collection}/${event.id}`)) {
+        handlers.forEach((h) => h(event))
       }
     }
   }

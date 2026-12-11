@@ -1,25 +1,33 @@
 import { DoketfireApi } from './api'
 import type {
   APIKey,
+  AuthMethods,
   AuthResponse,
   AuthTokens,
   CreateAPIKeyInput,
   CreatedAPIKey,
+  CreateCustomTokenInput,
+  CustomTokenResult,
   LoginResult,
   MeResponse,
   OAuthStart,
+  OwnSession,
   User,
 } from '../types/principal'
 
 export type {
   APIKey,
+  AuthMethods,
   AuthResponse,
   AuthTokens,
   CreateAPIKeyInput,
   CreatedAPIKey,
+  CreateCustomTokenInput,
+  CustomTokenResult,
   LoginResult,
   MeResponse,
   OAuthStart,
+  OwnSession,
   User,
 }
 
@@ -48,6 +56,35 @@ export class AuthManager {
     return this.applyAuthResult(res)
   }
 
+  /**
+   * Creates a guest account with no email or password and signs in with it
+   * (Firebase `signInAnonymously` analogue). Collection rules decide what
+   * guests may do.
+   */
+  async signInAnonymous(): Promise<LoginResult> {
+    const res = await this.api.post<AuthResponse>('/api/auth/anonymous', {})
+    return this.applyAuthResult(res)
+  }
+
+  /**
+   * Mints a custom token for `uid`. Requires an administrator or API-key
+   * caller (trusted backends). The account is provisioned on exchange when it
+   * does not exist yet.
+   */
+  async createCustomToken(input: CreateCustomTokenInput): Promise<CustomTokenResult> {
+    return this.api.post<CustomTokenResult>('/api/auth/custom-token', input)
+  }
+
+  /**
+   * Exchanges a custom token for a normal session (Firebase
+   * `signInWithCustomToken` analogue). Custom claims are propagated into the
+   * access token as `request.auth.claims` server-side.
+   */
+  async signInWithCustomToken(token: string): Promise<LoginResult> {
+    const res = await this.api.post<AuthResponse>('/api/auth/custom-token/exchange', { token })
+    return this.applyAuthResult(res)
+  }
+
   async refresh(refreshToken?: string): Promise<AuthTokens> {
     const token = refreshToken ?? this.refreshToken
     if (!token) {
@@ -64,6 +101,11 @@ export class AuthManager {
 
   async me(): Promise<MeResponse> {
     return this.api.get<MeResponse>('/api/auth/me')
+  }
+
+  /** Lists the sign-in methods this server offers (password, anonymous, OAuth providers). */
+  async methods(): Promise<AuthMethods> {
+    return this.api.get<AuthMethods>('/api/auth/methods')
   }
 
   async logout(): Promise<void> {
@@ -88,6 +130,21 @@ export class AuthManager {
 
   async revokeApiKey(id: string): Promise<void> {
     await this.api.delete(`/api/auth/keys/${encodeURIComponent(id)}`)
+  }
+
+  /** Lists the caller's active refresh sessions (newest first). */
+  async listSessions(): Promise<OwnSession[]> {
+    return this.api.get<OwnSession[]>('/api/auth/sessions')
+  }
+
+  /** Revokes one of the caller's sessions by id. */
+  async revokeSession(id: string): Promise<void> {
+    await this.api.delete(`/api/auth/sessions/${encodeURIComponent(id)}`)
+  }
+
+  /** Revokes every active session of the caller ("sign out everywhere"). */
+  async revokeAllSessions(): Promise<{ revoked: number }> {
+    return this.api.delete<{ revoked: number }>('/api/auth/sessions')
   }
 
   async beginOAuth(provider: string): Promise<OAuthStart> {

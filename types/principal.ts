@@ -6,6 +6,8 @@ export interface User {
   email: string
   role: string
   verified: boolean
+  /** True for guest accounts created via anonymous sign-in (no email/password). */
+  anonymous?: boolean
   created_at: number
   updated_at: number
   version: number
@@ -103,4 +105,44 @@ export interface OAuthStart {
   provider: string
   url: string
   state: string
+}
+
+/**
+ * Request payload for minting a custom token (admin or API-key callers only).
+ * Non-registered claims are propagated into the exchanged access token.
+ */
+export interface CreateCustomTokenInput {
+  uid: string
+  claims?: Record<string, unknown>
+  ttl_seconds?: number
+}
+
+/**
+ * Self-service view of one refresh-token session (`GET /api/auth/sessions`).
+ */
+export interface OwnSession {
+  id: string
+  family_id: string
+  created_at: number
+  expires_at: number
+  last_used_at?: number
+}
+
+/**
+ * Response from `GET /api/auth/methods`: the sign-in methods this server offers.
+ */
+export interface AuthMethods {
+  password: boolean
+  anonymous: boolean
+  oauth: string[]
+}
+
+/**
+ * Response from `POST /api/auth/custom-token`.
+ */
+export interface CustomTokenResult {
+  token: string
+  token_type: string
+  expires_in: number
+  uid: string
 }

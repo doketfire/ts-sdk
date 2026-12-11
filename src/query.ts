@@ -101,6 +101,7 @@ export class QueryBuilder<T extends RecordData = RecordData> {
   private limitParam: number | null = null
   private cursorParam: string | null = null
   private fieldsParam: string | null = null
+  private expandParam: string | null = null
 
   constructor(api: DoketfireApi, collection: string) {
     this.api = api
@@ -178,6 +179,16 @@ export class QueryBuilder<T extends RecordData = RecordData> {
     return this
   }
 
+  /**
+   * Expands relation fields (`expand=author_id,post_id.author_id`). Related
+   * records are returned under each record's `expand` object, subject to the
+   * target collection's read rules.
+   */
+  expand(paths: string | string[]): this {
+    this.expandParam = Array.isArray(paths) ? paths.join(',') : paths
+    return this
+  }
+
   private buildListParams(overrideLimit?: number): URLSearchParams {
     const params = new URLSearchParams()
     if (this.filterExpr) params.set('filter', this.filterExpr)
@@ -186,6 +197,7 @@ export class QueryBuilder<T extends RecordData = RecordData> {
     if (effectiveLimit !== null) params.set('limit', String(effectiveLimit))
     if (this.cursorParam) params.set('cursor', this.cursorParam)
     if (this.fieldsParam) params.set('fields', this.fieldsParam)
+    if (this.expandParam) params.set('expand', this.expandParam)
     return params
   }
 
@@ -218,10 +230,16 @@ export class QueryBuilder<T extends RecordData = RecordData> {
     return this.api.get<AggregateResponse>(`${this.basePath()}/aggregate?${params.toString()}`)
   }
 
-  async getOne(id: string, fields?: string | string[]): Promise<DoketfireRecord<T>> {
+  async getOne(
+    id: string,
+    fields?: string | string[],
+    expand?: string | string[],
+  ): Promise<DoketfireRecord<T>> {
     const params = new URLSearchParams()
     const proj = fields ? (Array.isArray(fields) ? fields.join(',') : fields) : this.fieldsParam
     if (proj) params.set('fields', proj)
+    const exp = expand ? (Array.isArray(expand) ? expand.join(',') : expand) : this.expandParam
+    if (exp) params.set('expand', exp)
     const qs = params.toString()
     const path = `${this.basePath()}/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`
     return this.api.get<DoketfireRecord<T>>(path)

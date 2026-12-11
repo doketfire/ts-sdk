@@ -13,8 +13,12 @@ export interface RecordBase {
 
 /**
  * Typed collection record combining system fields and user fields.
+ * When a query uses `expand`, related records appear under `expand` keyed by
+ * relation field (nested expands nest further `expand` objects).
  */
-export type DoketfireRecord<T extends RecordData = RecordData> = RecordBase & T
+export type DoketfireRecord<T extends RecordData = RecordData> = RecordBase & T & {
+  expand?: Record<string, DoketfireRecord<RecordData>>
+}
 
 /** Backwards-compatible alias for a fetched record. */
 export type RecordGet<T extends RecordData = RecordData> = DoketfireRecord<T>
